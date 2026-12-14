@@ -23,3 +23,5 @@ repository:
   allow_update_branch: false
   delete_branch_on_merge: false
   default_branch: main
+  security:
+    dependabot_alerts: false

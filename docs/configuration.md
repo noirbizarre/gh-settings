@@ -286,6 +286,7 @@ Security and analysis features.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `advanced_security` | boolean | no | Dependency graph advanced security (private repositories). |
+| `dependabot_alerts` | boolean | no | Dependabot alerts, which also enable the dependency graph. Dependabot security updates need them. |
 | `dependabot_security_updates` | boolean | no | Automatic Dependabot security fixes. |
 | `secret_scanning` | boolean | no | Secret scanning. |
 | `secret_scanning_push_protection` | boolean | no | Secret scanning push protection. |

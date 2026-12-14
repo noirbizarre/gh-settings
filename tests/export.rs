@@ -6,12 +6,18 @@
 
 mod common;
 
-use common::{Sandbox, default_repository};
+use common::{Fixture, Sandbox, default_repository};
 
 fn populated() -> Sandbox {
     Sandbox::new()
         .repository(&default_repository())
         .no_pages()
+        // `204`, no body: alerts are enabled.
+        .respond(
+            "GET",
+            "repos/o/r/vulnerability-alerts",
+            Fixture::no_content(),
+        )
         .get("repos/o/r/topics", r#"{"names": ["rust", "github-cli"]}"#)
         .get(
             "repos/o/r/labels",
@@ -236,9 +242,16 @@ fn export_renders_a_populated_repository() {
 
 #[test]
 fn export_renders_a_repository_with_nothing_to_export() {
+    // GitHub always reports Dependabot alerts, so even this repository exports
+    // them: `404` means they are disabled.
     let runner = Sandbox::new()
         .repository(&default_repository())
         .no_pages()
+        .respond(
+            "GET",
+            "repos/o/r/vulnerability-alerts",
+            Fixture::error(404, "Vulnerability alerts are disabled."),
+        )
         .build();
     let output = runner.run(&["export", "-R", "o/r", "--stdout"]);
     output.expect_status(0);

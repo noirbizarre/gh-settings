@@ -321,6 +321,7 @@ fn merge_security(
         secret_scanning,
         secret_scanning_push_protection,
         dependabot_security_updates,
+        dependabot_alerts,
         secret_scanning_validity_checks,
     } = c;
 
@@ -342,6 +343,7 @@ fn merge_security(
         secret_scanning: field!(secret_scanning),
         secret_scanning_push_protection: field!(secret_scanning_push_protection),
         dependabot_security_updates: field!(dependabot_security_updates),
+        dependabot_alerts: field!(dependabot_alerts),
         secret_scanning_validity_checks: field!(secret_scanning_validity_checks),
     })
 }
