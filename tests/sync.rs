@@ -1806,3 +1806,68 @@ fn actions_endpoints_that_do_not_apply_are_not_read_as_failures() {
         output.stderr
     );
 }
+
+#[test]
+fn dependabot_alerts_are_enabled_through_their_own_endpoint() {
+    // The endpoint reports disabled alerts as a `404`, with no body.
+    let runner = Sandbox::new()
+        .config("version: 1\nrepository:\n  security:\n    dependabot_alerts: true\n")
+        .repository(&default_repository())
+        .respond(
+            "GET",
+            "repos/o/r/vulnerability-alerts",
+            Fixture::error(404, "Vulnerability alerts are disabled."),
+        )
+        .accept("PUT", "repos/o/r/vulnerability-alerts")
+        .build();
+
+    let output = runner.run(&["sync", "-R", "o/r", "--yes"]);
+    output.expect_status(0);
+
+    let writes = output.writes();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert!(
+        writes[0].starts_with("PUT repos/o/r/vulnerability-alerts"),
+        "{writes:?}"
+    );
+}
+
+#[test]
+fn dependabot_alerts_are_disabled_with_a_delete() {
+    // The endpoint reports enabled alerts as a `204`, with no body.
+    let runner = Sandbox::new()
+        .config("version: 1\nrepository:\n  security:\n    dependabot_alerts: false\n")
+        .repository(&default_repository())
+        .respond(
+            "GET",
+            "repos/o/r/vulnerability-alerts",
+            Fixture::no_content(),
+        )
+        .accept("DELETE", "repos/o/r/vulnerability-alerts")
+        .build();
+
+    let output = runner.run(&["sync", "-R", "o/r", "--yes"]);
+    output.expect_status(0);
+
+    let writes = output.writes();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    assert!(
+        writes[0].starts_with("DELETE repos/o/r/vulnerability-alerts"),
+        "{writes:?}"
+    );
+}
+
+#[test]
+fn dependabot_alerts_already_enabled_are_up_to_date() {
+    let runner = Sandbox::new()
+        .config("version: 1\nrepository:\n  security:\n    dependabot_alerts: true\n")
+        .repository(&default_repository())
+        .respond(
+            "GET",
+            "repos/o/r/vulnerability-alerts",
+            Fixture::no_content(),
+        )
+        .build();
+
+    runner.run(&["plan", "-R", "o/r"]).expect_status(0);
+}

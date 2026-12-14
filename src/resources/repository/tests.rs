@@ -28,7 +28,26 @@ fn plan(desired_source: &str, current_value: Value) -> Vec<Change> {
 fn body(change: &Change) -> Value {
     match change.decode::<Payload>().unwrap() {
         Payload::Settings(body) | Payload::Security(body) => body,
+        Payload::DependabotAlerts { enabled } => json!(enabled),
     }
+}
+
+/// A current state with Dependabot alerts as GitHub reported them.
+///
+/// Set after deserialising, as the real `current()` does: the repository
+/// object never carries the field.
+fn current_with_alerts(value: Value, alerts: Option<bool>) -> Current {
+    let mut current = current(value);
+    current.dependabot_alerts = alerts;
+    current
+}
+
+fn plan_with_alerts(desired_source: &str, alerts: Option<bool>) -> Vec<Change> {
+    Repository.diff(
+        &desired(desired_source),
+        &current_with_alerts(json!({}), alerts),
+        &PruneOpts::default(),
+    )
 }
 
 #[test]
@@ -300,4 +319,77 @@ fn web_commit_signoff_is_required_when_declared() {
         body(&changes[0])["web_commit_signoff_required"],
         json!(true)
     );
+}
+
+#[test]
+fn dependabot_alerts_travel_in_their_own_request_before_security_features() {
+    // Their own endpoint means they share a body with neither the repository
+    // PATCH nor `security_and_analysis`, and GitHub refuses to enable security
+    // updates while alerts are off, so the alerts change must come first.
+    let changes = Repository.diff(
+        &desired(
+            "description: new\nsecurity:\n  dependabot_security_updates: true\n  dependabot_alerts: true",
+        ),
+        &current_with_alerts(
+            json!({
+                "description": "old",
+                "security_and_analysis": {"dependabot_security_updates": {"status": "disabled"}}
+            }),
+            Some(false),
+        ),
+        &PruneOpts::default(),
+    );
+    assert_eq!(changes.len(), 3);
+    assert_eq!(
+        changes[1].decode::<Payload>().unwrap(),
+        Payload::DependabotAlerts { enabled: true }
+    );
+    assert!(
+        body(&changes[2])["security_and_analysis"]
+            .get("dependabot_alerts")
+            .is_none(),
+        "Dependabot alerts leaked into security_and_analysis"
+    );
+}
+
+#[test]
+fn enabling_dependabot_alerts_is_planned() {
+    let changes = plan_with_alerts("security:\n  dependabot_alerts: true", Some(false));
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].op, Op::Update);
+    assert_eq!(changes[0].summary, "enable Dependabot alerts");
+    assert_eq!(
+        changes[0].decode::<Payload>().unwrap(),
+        Payload::DependabotAlerts { enabled: true }
+    );
+}
+
+#[test]
+fn disabling_dependabot_alerts_is_planned() {
+    let changes = plan_with_alerts("security:\n  dependabot_alerts: false", Some(true));
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].summary, "disable Dependabot alerts");
+    assert_eq!(
+        changes[0].decode::<Payload>().unwrap(),
+        Payload::DependabotAlerts { enabled: false }
+    );
+}
+
+#[test]
+fn dependabot_alerts_already_in_place_produce_no_change() {
+    assert!(plan_with_alerts("security:\n  dependabot_alerts: true", Some(true)).is_empty());
+}
+
+#[test]
+fn dependabot_alerts_are_left_alone_when_omitted() {
+    assert!(plan_with_alerts("security:\n  secret_scanning: false", Some(true)).is_empty());
+}
+
+#[test]
+fn dependabot_alerts_are_exported_only_when_reported() {
+    assert_eq!(export_security(&current(json!({}))), None);
+
+    let exported = export_security(&current_with_alerts(json!({}), Some(false)))
+        .expect("a reported setting is exported");
+    assert_eq!(exported.dependabot_alerts, Some(false));
 }

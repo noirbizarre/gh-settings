@@ -169,6 +169,7 @@ repository:
   security:
     secret_scanning: true
     secret_scanning_push_protection: true
+    dependabot_alerts: true
 
 topics:
   - rust

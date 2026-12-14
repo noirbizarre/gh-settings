@@ -1,8 +1,9 @@
 //! Repository metadata.
 //!
 //! A singleton resource: rather than a collection of items, it produces at most
-//! two changes — one `PATCH /repos/{owner}/{repo}` covering the plain fields, and
-//! one per security feature, which GitHub exposes through a differently shaped
+//! three changes — one `PATCH /repos/{owner}/{repo}` covering the plain fields,
+//! one for Dependabot alerts, which have an endpoint of their own, and one for
+//! the security features GitHub exposes through a differently shaped
 //! sub-object.
 
 use async_trait::async_trait;
@@ -103,6 +104,12 @@ pub struct Current {
     /// Security and analysis features.
     #[serde(default)]
     pub security_and_analysis: Option<Map<String, Value>>,
+    /// Whether Dependabot alerts are enabled.
+    ///
+    /// Not part of the repository object: [`Repository::current`] reads it from
+    /// `GET /repos/{owner}/{repo}/vulnerability-alerts` and fills it in.
+    #[serde(skip)]
+    pub dependabot_alerts: Option<bool>,
 }
 
 impl Current {
@@ -161,6 +168,11 @@ pub enum Payload {
     Settings(Value),
     /// A `PATCH` targeting `security_and_analysis`.
     Security(Value),
+    /// A `PUT` (enable) or `DELETE` (disable) of `vulnerability-alerts`.
+    DependabotAlerts {
+        /// Whether to enable them.
+        enabled: bool,
+    },
 }
 
 #[async_trait]
@@ -189,7 +201,17 @@ impl Resource for Repository {
         client: &dyn GitHubClient,
         target: &Target,
     ) -> GitHubResult<Self::Current> {
-        let current: Current = client.send(Request::get(target.endpoint(""))).await?;
+        let mut current: Current = client.send(Request::get(target.endpoint(""))).await?;
+        // The endpoint answers with a status and no body: `204` when alerts are
+        // enabled, `404` when they are not.
+        current.dependabot_alerts = match client
+            .request(Request::get(target.endpoint("vulnerability-alerts")))
+            .await
+        {
+            Ok(_) => Some(true),
+            Err(error) if error.is_not_found() => Some(false),
+            Err(error) => return Err(error),
+        };
         Ok(current.normalized())
     }
 
@@ -395,6 +417,30 @@ impl Resource for Repository {
         // rejected when sent alongside ordinary fields, so they get their own
         // change.
         if let Some(security) = &desired.security {
+            // Before the `security_and_analysis` change: GitHub refuses to enable
+            // Dependabot security updates while alerts are off.
+            if let Some(enabled) = security.dependabot_alerts
+                && current.dependabot_alerts != Some(enabled)
+            {
+                changes.push(
+                    Change::new(ResourceId::Repository, Op::Update, "dependabot_alerts")
+                        .summary(if enabled {
+                            "enable Dependabot alerts"
+                        } else {
+                            "disable Dependabot alerts"
+                        })
+                        .fields(vec![FieldDiff::changed(
+                            "dependabot_alerts",
+                            current
+                                .dependabot_alerts
+                                .map(|value| value.to_string())
+                                .unwrap_or_else(|| "(not reported)".into()),
+                            enabled.to_string(),
+                        )])
+                        .payload(Payload::DependabotAlerts { enabled }),
+                );
+            }
+
             let mut security_body = Map::new();
             let mut security_fields = Vec::new();
 
@@ -443,6 +489,17 @@ impl Resource for Repository {
 
         let body = match payload {
             Payload::Settings(body) | Payload::Security(body) => body,
+            // The endpoint takes no body: enabling is a `PUT`, disabling a
+            // `DELETE`.
+            Payload::DependabotAlerts { enabled } => {
+                let endpoint = target.endpoint("vulnerability-alerts");
+                let request = if enabled {
+                    Request::put(endpoint, json!({}))
+                } else {
+                    Request::delete(endpoint)
+                };
+                return client.execute(request).await;
+            }
         };
 
         client
@@ -510,8 +567,9 @@ impl Resource for Repository {
 
 /// Export the security block, omitting it when the API reported nothing.
 fn export_security(current: &Current) -> Option<SecuritySettings> {
-    let features = current.security_and_analysis.as_ref()?;
-    if features.is_empty() {
+    let empty = Map::new();
+    let features = current.security_and_analysis.as_ref().unwrap_or(&empty);
+    if features.is_empty() && current.dependabot_alerts.is_none() {
         return None;
     }
     Some(SecuritySettings {
@@ -527,6 +585,7 @@ fn export_security(current: &Current) -> Option<SecuritySettings> {
         dependabot_security_updates: features
             .contains_key("dependabot_security_updates")
             .then(|| current.security_enabled("dependabot_security_updates")),
+        dependabot_alerts: current.dependabot_alerts,
         secret_scanning_validity_checks: features
             .contains_key("secret_scanning_validity_checks")
             .then(|| current.security_enabled("secret_scanning_validity_checks")),
