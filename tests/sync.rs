@@ -1241,6 +1241,32 @@ fn environments_are_created_before_their_variables() {
 }
 
 #[test]
+fn environments_are_written_after_pages() {
+    // Enabling Pages with `build_type: workflow` restricts the `github-pages`
+    // environment to protected branches. Writing the environment afterwards is
+    // what lets a declared branch policy survive the same run.
+    let runner = Sandbox::new()
+        .config(
+            "version: 1\npages:\n  build_type: workflow\nenvironments:\n  - name: github-pages\n    deployment_branch_policy: null\n",
+        )
+        .respond("GET", "repos/o/r/pages", Fixture::error(404, "Not Found"))
+        .respond("POST", "repos/o/r/pages", Fixture::created("{}"))
+        .accept("PUT", "repos/o/r/environments/github-pages")
+        .build();
+
+    let output = runner.run(&["sync", "-R", "o/r", "--yes"]);
+    output.expect_status(0);
+
+    let writes = output.writes();
+    assert_eq!(writes.len(), 2, "{writes:?}");
+    assert!(writes[0].starts_with("POST repos/o/r/pages"), "{writes:?}");
+    assert!(
+        writes[1].starts_with("PUT repos/o/r/environments/github-pages"),
+        "{writes:?}"
+    );
+}
+
+#[test]
 fn a_variable_in_an_environment_that_does_not_exist_yet_is_planned_as_a_creation() {
     // Planning happens entirely before applying, so this read hits an
     // environment that is not there yet. A 404 means "no variables", not
