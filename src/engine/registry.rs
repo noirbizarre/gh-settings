@@ -27,10 +27,10 @@ impl Default for Registry {
             Box::new(Labels),
             Box::new(Autolinks),
             Box::new(Rulesets),
+            Box::new(Pages),
             Box::new(Environments),
             Box::new(Actions),
             Box::new(Variables),
-            Box::new(Pages),
         ])
     }
 }
@@ -151,10 +151,10 @@ mod tests {
                 ResourceId::Labels,
                 ResourceId::Autolinks,
                 ResourceId::Rulesets,
+                ResourceId::Pages,
                 ResourceId::Environments,
                 ResourceId::Actions,
                 ResourceId::Variables,
-                ResourceId::Pages,
             ]
         );
     }
@@ -162,16 +162,24 @@ mod tests {
     #[test]
     fn a_dependency_is_ordered_before_the_resource_that_declares_it() {
         // Declared the wrong way round on purpose: a variable cannot be written
-        // into an environment that does not exist yet, so the sort has to move
-        // `environments` in front regardless of how the registry was written.
+        // into an environment that does not exist yet, and enabling Pages
+        // rewrites the `github-pages` environment, so the sort has to reverse
+        // the whole chain regardless of how the registry was written.
         let registry = Registry::new(vec![
             Box::new(crate::resources::variables::Variables),
             Box::new(crate::resources::environments::Environments),
+            Box::new(crate::resources::pages::Pages),
+            Box::new(crate::resources::repository::Repository),
         ]);
 
         assert_eq!(
             ids(&registry),
-            vec![ResourceId::Environments, ResourceId::Variables]
+            vec![
+                ResourceId::Repository,
+                ResourceId::Pages,
+                ResourceId::Environments,
+                ResourceId::Variables,
+            ]
         );
     }
 

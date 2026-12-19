@@ -98,6 +98,13 @@ impl Resource for Environments {
         &Requirement::ENVIRONMENTS
     }
 
+    fn depends_on(&self) -> &'static [ResourceId] {
+        // Enabling Pages with `build_type: workflow` restricts the `github-pages`
+        // environment to protected branches, so a branch policy written before
+        // Pages would be undone within the same run.
+        &[ResourceId::Pages]
+    }
+
     fn desired(&self, settings: &Settings) -> Option<Self::Desired> {
         let section = settings.environments.as_ref()?;
         Some(Desired {

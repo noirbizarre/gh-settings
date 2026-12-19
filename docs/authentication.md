@@ -189,10 +189,10 @@ actually enforces.
 | `labels` | Metadata: read, Issues: write | `repo` | ✔ |
 | `autolinks` | Metadata: read, Administration: write | `repo` | ✘ |
 | `rulesets` | Metadata: read, Administration: write | `repo` | ✘ |
+| `pages` | Metadata: read, Pages: write, Administration: write | `repo` | ✔ |
 | `environments` | Metadata: read, Actions: read, Environments: read, Administration: write | `repo` | ✘ |
 | `actions` | Metadata: read, Administration: write, Actions policies: write † | `repo` | ✘ |
 | `variables` | Metadata: read, Actions: read, Variables: write, Environments: write | `repo` | ✘ |
-| `pages` | Metadata: read, Pages: write, Administration: write | `repo` | ✔ |
 | `extends` | Contents: read | `repo` | ✘ |
 
 † GitHub's own reference does not settle this mapping — it is either absent or ambiguous there, so this is our best understanding and the minimal claim, not a guarantee. `gh settings doctor` will tell you what your token can actually do.
